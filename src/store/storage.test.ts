@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { TemplateStore } from "../types";
 import { ExtensionContextInvalidatedError } from "./extension-context";
 import { loadStoreViaMessaging } from "./storage";
-import type { TemplateStore } from "../types";
 
 const store: TemplateStore = {
   schemaVersion: 1,
@@ -49,23 +49,17 @@ describe("loadStoreViaMessaging", () => {
       },
     });
 
-    await expect(loadStoreViaMessaging()).rejects.toBeInstanceOf(
-      ExtensionContextInvalidatedError,
-    );
+    await expect(loadStoreViaMessaging()).rejects.toBeInstanceOf(ExtensionContextInvalidatedError);
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
   it("throws when the extension context was invalidated", async () => {
-    const sendMessage = vi
-      .fn()
-      .mockRejectedValue(new Error("Extension context invalidated."));
+    const sendMessage = vi.fn().mockRejectedValue(new Error("Extension context invalidated."));
     vi.stubGlobal("chrome", {
       runtime: { id: "ext-id", sendMessage },
     });
 
-    await expect(loadStoreViaMessaging()).rejects.toBeInstanceOf(
-      ExtensionContextInvalidatedError,
-    );
+    await expect(loadStoreViaMessaging()).rejects.toBeInstanceOf(ExtensionContextInvalidatedError);
     expect(sendMessage).toHaveBeenCalledTimes(1);
   });
 });

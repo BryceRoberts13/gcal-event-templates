@@ -1,9 +1,11 @@
+import { assertDelayMs, STORAGE_RETRY_DELAY_MS } from "../poll";
 import type { TemplateStore } from "../types";
 import {
   ExtensionContextInvalidatedError,
   isExtensionContextInvalidated,
   isExtensionContextValid,
 } from "./extension-context";
+import type { StoreMutation } from "./store-mutation";
 
 export const STORAGE_KEY = "templateStore";
 
@@ -20,9 +22,7 @@ function getChromeStorageArea(
 }
 
 /** Direct storage — extension pages / service worker only. */
-export async function storageGet(
-  key: string,
-): Promise<Record<string, unknown>> {
+export async function storageGet(key: string): Promise<Record<string, unknown>> {
   const area = getChromeStorageArea("sync") ?? getChromeStorageArea("local");
   if (!area) {
     throw new Error("chrome.storage unavailable in this context");
@@ -40,17 +40,15 @@ export async function storageSet(values: Record<string, unknown>): Promise<void>
 
 function isCalendarContentPage(): boolean {
   try {
-    return (
-      typeof location !== "undefined" &&
-      location.hostname === "calendar.google.com"
-    );
+    return typeof location !== "undefined" && location.hostname === "calendar.google.com";
   } catch {
     return false;
   }
 }
 
 function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => window.setTimeout(resolve, ms));
+  const wait = assertDelayMs(ms, "Storage retry");
+  return new Promise((resolve) => window.setTimeout(resolve, wait));
 }
 
 export async function loadStoreViaMessaging(): Promise<TemplateStore | null> {
@@ -82,7 +80,7 @@ export async function loadStoreViaMessaging(): Promise<TemplateStore | null> {
     }
 
     if (attempt < maxAttempts - 1) {
-      await delay(100);
+      await delay(STORAGE_RETRY_DELAY_MS);
     }
   }
 
@@ -114,6 +112,31 @@ export async function saveStoreViaMessaging(store: TemplateStore): Promise<boole
       throw new ExtensionContextInvalidatedError();
     }
     console.warn("[gcal-event-templates] messaging set-store failed:", error);
+  }
+  return false;
+}
+
+export async function mutateStoreViaMessaging(mutation: StoreMutation): Promise<boolean> {
+  if (!globalThis.chrome?.runtime?.sendMessage || !isExtensionContextValid()) {
+    return false;
+  }
+
+  try {
+    const response = (await chrome.runtime.sendMessage({
+      type: "gcet/mutate",
+      mutation,
+    })) as { ok: boolean; error?: string } | undefined;
+    if (response?.ok) {
+      return true;
+    }
+    if (response?.error) {
+      console.warn("[gcal-event-templates] mutate failed:", response.error);
+    }
+  } catch (error) {
+    if (isExtensionContextInvalidated(error) || !isExtensionContextValid()) {
+      throw new ExtensionContextInvalidatedError();
+    }
+    console.warn("[gcal-event-templates] messaging mutate failed:", error);
   }
   return false;
 }

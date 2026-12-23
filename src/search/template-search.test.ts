@@ -29,9 +29,7 @@ describe("searchTemplates", () => {
   });
 
   it("matches name prefix", () => {
-    expect(searchTemplates(fixtures, "foc").map((t) => t.name)).toEqual([
-      "Focus block",
-    ]);
+    expect(searchTemplates(fixtures, "foc").map((t) => t.name)).toEqual(["Focus block"]);
   });
 
   it("matches keywords", () => {

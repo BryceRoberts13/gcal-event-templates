@@ -1,14 +1,13 @@
 import { applyTemplate } from "../gcal/dom-adapter";
 import { watchForEventTitleInputs } from "../gcal/popover-detector";
-import {
-  isExtensionContextInvalidated,
-  isExtensionContextValid,
-} from "../store/extension-context";
+import { CONTEXT_CHECK_INTERVAL_MS, setValidatedInterval } from "../poll";
+import { isExtensionContextInvalidated, isExtensionContextValid } from "../store/extension-context";
 import { listTemplates } from "../store/template-store";
 import { DEFAULT_TEMPLATES, type EventTemplate } from "../types";
 import { mountTemplateCombobox } from "./combobox";
+import { startHiddenEvents } from "./hide-events";
 import { showExtensionRefreshBanner } from "./refresh-banner";
-import { watchForSaveTemplateControl } from "./save-as-template";
+import { reevaluateSaveMatch, watchForSaveTemplateControl } from "./save-as-template";
 
 const cleanups = new Map<HTMLInputElement, () => void>();
 let trackedInputs: HTMLInputElement[] = [];
@@ -21,10 +20,7 @@ function fallbackTemplates(): EventTemplate[] {
   }));
 }
 
-function mountComboboxOn(
-  titleInput: HTMLInputElement,
-  templates: EventTemplate[],
-): void {
+function mountComboboxOn(titleInput: HTMLInputElement, templates: EventTemplate[]): void {
   const existing = cleanups.get(titleInput);
   if (existing) {
     existing();
@@ -33,6 +29,7 @@ function mountComboboxOn(
 
   const cleanup = mountTemplateCombobox(titleInput, templates, (template) => {
     applyTemplate(titleInput, template);
+    void reevaluateSaveMatch();
   });
   cleanups.set(titleInput, cleanup);
   if (!trackedInputs.includes(titleInput)) {
@@ -53,20 +50,13 @@ async function attachCombobox(titleInput: HTMLInputElement): Promise<void> {
     const templates = await listTemplates();
     cachedTemplates = templates;
     mountComboboxOn(titleInput, templates);
-    console.info(
-      "[gcal-event-templates] loaded",
-      templates.length,
-      "templates from storage",
-    );
+    console.info("[gcal-event-templates] loaded", templates.length, "templates from storage");
   } catch (error) {
     if (isExtensionContextInvalidated(error) || !isExtensionContextValid()) {
       showExtensionRefreshBanner();
       return;
     }
-    console.warn(
-      "[gcal-event-templates] keeping default templates after load failure",
-      error,
-    );
+    console.warn("[gcal-event-templates] keeping default templates after load failure", error);
   }
 }
 
@@ -89,12 +79,13 @@ watchForEventTitleInputs((titleInput) => {
 });
 
 watchForSaveTemplateControl();
+startHiddenEvents();
 
-window.setInterval(() => {
+setValidatedInterval(() => {
   if (!isExtensionContextValid()) {
     showExtensionRefreshBanner();
   }
-}, 3000);
+}, CONTEXT_CHECK_INTERVAL_MS);
 
 const storage = globalThis.chrome?.storage;
 if (storage?.onChanged) {
